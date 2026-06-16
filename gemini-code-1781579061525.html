@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AR Algorithm & Problem Solving Game</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    
+    <style>
+        /* Glassmorphism Effect */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.45);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.65);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.15), inset 0 2px 4px rgba(255,255,255,0.4);
+            transform: perspective(500px) rotateX(10deg);
+            transition: all 0.2s ease;
+        }
+        .glass-card:active, .glass-card.dragging {
+            transform: perspective(500px) rotateX(0deg) scale(1.05);
+            box-shadow: 0 15px 35px 0 rgba(31, 38, 135, 0.25);
+        }
+    </style>
+</head>
+<body class="bg-slate-900 h-screen w-screen overflow-hidden font-sans select-none text-slate-800">
+
+    <div id="start-screen" class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-br from-indigo-900 via-purple-900 to-slate-900 text-white transition-opacity duration-500">
+        <div class="text-center max-w-xl p-8 rounded-3xl bg-white/10 backdrop-blur-md border border-white/20 shadow-2xl mx-4">
+            <h1 class="text-4xl md:text-5xl font-extrabold mb-4 bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 to-pink-400">
+                AR Algorithm Game
+            </h1>
+            <p class="text-lg text-slate-300 mb-8">
+                เรียนรู้วิทยาการคำนวณ เรื่อง "การจัดลำดับขั้นตอนแก้ไขปัญหาในชีวิตประจำวัน" ผ่านระบบกล้องตรวจจับมืออัจฉริยะ (AR)
+            </p>
+            <button id="btn-start" class="px-8 py-4 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-xl font-bold rounded-full shadow-lg hover:shadow-cyan-500/50 cursor-pointer transform hover:scale-105 transition active:scale-95">
+                เข้าสู่เกม (Start)
+            </button>
+        </div>
+    </div>
+
+    <div class="relative w-full h-full flex items-center justify-center">
+        
+        <video id="webcam" class="absolute inset-0 w-full h-full object-cover -scale-x-100 min-w-full min-h-full" autoplay playsinline muted></video>
+
+        <canvas id="game-canvas" class="absolute inset-0 w-full h-full z-20 cursor-none"></canvas>
+
+        <div id="game-hud" class="absolute inset-x-0 top-0 p-4 z-30 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pointer-events-none opacity-0 transition-opacity duration-300">
+            <div class="glass-panel p-4 rounded-2xl shadow-lg max-w-md w-full pointer-events-auto">
+                <div class="flex justify-between items-center mb-1">
+                    <span id="hud-level" class="text-xs font-bold uppercase tracking-wider text-indigo-600 bg-indigo-100 px-2 py-0.5 rounded-full">ด่านที่ 1/5</span>
+                    <span id="hud-score" class="text-sm font-black text-amber-600">คะแนน: 0</span>
+                </div>
+                <h2 class="text-lg font-bold text-slate-800">โจทย์: <span id="hud-task-thai" class="text-indigo-900">กำลังโหลด...</span></h2>
+            </div>
+            
+            <div id="hand-alert" class="glass-panel px-4 py-2 rounded-full border-amber-300 bg-amber-50/80 flex items-center gap-2 shadow-sm pointer-events-auto animate-pulse">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <span class="text-xs font-medium text-amber-800">กำลังหามือของคุณ (หรือใช้เมาส์แทนได้)...</span>
+            </div>
+        </div>
+
+        <div id="end-screen" class="absolute inset-0 z-40 hidden flex flex-col items-center justify-center bg-slate-900/80 backdrop-blur-xl text-white">
+            <div class="text-center p-8 rounded-3xl border border-emerald-500/30 bg-slate-800/80 max-w-md shadow-2xl">
+                <div class="text-6xl mb-4">🏆</div>
+                <h1 class="text-5xl font-black text-emerald-400 mb-2">All Clear!</h1>
+                <p class="text-lg text-slate-300 mb-6">คุณเก่งมาก! จัดลำดับอัลกอริทึมในชีวิตประจำวันครบทุกขั้นตอนเรียบร้อย</p>
+                <button onclick="location.reload()" class="px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-bold rounded-xl cursor-pointer transition">
+                    เล่นอีกครั้ง
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. Level Data ---
+        const levels = [
+            {
+                id: 1,
+                taskThai: "การตื่นนอนไปโรงเรียน",
+                steps: [
+                    { id: "s1_1", text: "Wake Up", emoji: "⏰", order: 1 },
+                    { id: "s1_2", text: "Wash Face", emoji: "💦", order: 2 },
+                    { id: "s1_3", text: "Wear Uniform", emoji: "👔", order: 3 },
+                    { id: "s1_4", text: "Go to School", emoji: "🚌", order: 4 }
+                ]
+            },
+            {
+                id: 2,
+                taskThai: "การแปรงฟันให้สะอาด",
+                steps: [
+                    { id: "s2_1", text: "Put Toothpaste", emoji: "🪥", order: 1 },
+                    { id: "s2_2", text: "Brush Teeth", emoji: "🦷", order: 2 },
+                    { id: "s2_3", text: "Rinse Mouth", emoji: "🚰", order: 3 }
+                ]
+            },
+            {
+                id: 3,
+                taskThai: "การทำความสะอาดบ้าน",
+                steps: [
+                    { id: "s3_1", text: "Sweep Floor", emoji: "🧹", order: 1 },
+                    { id: "s3_2", text: "Mop Floor", emoji: "🪣", order: 2 },
+                    { id: "s3_3", text: "Take out Trash", emoji: "🗑️", order: 3 }
+                ]
+            },
+            {
+                id: 4,
+                taskThai: "การเตรียมตัวอ่านหนังสือ",
+                steps: [
+                    { id: "s4_1", text: "Open Book", emoji: "📖", order: 1 },
+                    { id: "s4_2", text: "Read & Focus", emoji: "🧐", order: 2 },
+                    { id: "s4_3", text: "Take Notes", emoji: "📝", order: 3 }
+                ]
+            },
+            {
+                id: 5,
+                taskThai: "การซักผ้าด้วยมือ",
+                steps: [
+                    { id: "s5_1", text: "Soak Clothes", emoji: "🧼", order: 1 },
+                    { id: "s5_2", text: "Scrub Gently", emoji: "👕", order: 2 },
+                    { id: "s5_3", text: "Rinse Water", emoji: "💧", order: 3 },
+                    { id: "s5_4", text: "Hang to Dry", emoji: "☀️", order: 4 }
+                ]
+            }
+        ];
+
+        // --- 2. State & Variables ---
+        let currentLevelIndex = 0;
+        let score = 0;
+        let gameState = 'START'; // START, TUTORIAL, PLAYING, FINISHED
+        
+        let pointer = { x: 0, y: 0, isPinch: false, prevPinch: false };
+        let mousePointer = { x: 0, y: 0, isDown: false };
+        let isHandDetected = false;
+        let lastHandTime = 0;
+
+        let cards = [];
+        let slots = [];
+        let draggedCard = null;
+        let dragOffset = { x: 0, y: 0 };
+        let cursorStatus = 'NORMAL'; // NORMAL, HOVER, PINCH_MISS, DRAGGING
+
+        // Interactive GUI elements on Canvas
+        let startBtn = { x: 0, y: 0, w: 200, h: 60, text: "เริ่มเกม! ➔" };
+
+        // HTML Elements
+        const startScreen = document.getElementById('start-screen');
+        const gameHud = document.getElementById('game-hud');
+        const endScreen = document.getElementById('end-screen');
+        const videoElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('game-canvas');
+        const ctx = canvasElement.getContext('2d');
+        const handAlert = document.getElementById('hand-alert');
+
+        // --- 3. Initialization ---
+        document.getElementById('btn-start').addEventListener('click', () => {
+            startScreen.classList.add('opacity-0');
+            setTimeout(() => startScreen.classList.add('hidden'), 500);
+            gameHud.classList.remove('opacity-0');
+            gameState = 'TUTORIAL';
+            initHardware();
+        });
+
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+            // Recalculate button layout center
+            startBtn.x = canvasElement.width / 2 - startBtn.w / 2;
+            startBtn.y = canvasElement.height / 2 + 60;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function initHardware() {
+            // Setup MediaPipe Hands
+            const hands = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.6,
+                minTrackingConfidence: 0.6
+            });
+            hands.onResults(onHandResults);
+
+            const camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await hands.send({ image: videoElement });
+                },
+                width: 1280,
+                height: 720
+            });
+            camera.start().catch(err => {
+                console.log("Webcam block หรือไม่มีกล้อง: เปิดโหมดใช้เมาส์อย่างเดียว", err);
+                handAlert.innerHTML = `<span class='w-2 h-2 rounded-full bg-red-500'></span><span class='text-xs font-medium text-red-800'>โหมดเมาส์/สัมผัส (ไม่ใช้กล้อง)</span>`;
+            });
+
+            setupLevel(currentLevelIndex);
+            requestAnimationFrame(drawLoop);
+        }
+
+        // --- 4. Setup Game Level ---
+        function setupLevel(index) {
+            if (index >= levels.length) {
+                gameState = 'FINISHED';
+                endScreen.classList.remove('hidden');
+                return;
+            }
+
+            document.getElementById('hud-level').innerText = `ด่านที่ ${index + 1}/${levels.length}`;
+            document.getElementById('hud-task-thai').innerText = levels[index].taskThai;
+            document.getElementById('hud-score').innerText = `คะแนน: ${score}`;
+
+            const levelData = levels[index];
+            cards = [];
+            slots = [];
+
+            const totalSteps = levelData.steps.length;
+            const cardW = 140;
+            const cardH = 170;
+            const padding = 25;
+            
+            // Calculate starting X to center components
+            const startXCards = (canvasElement.width - (totalSteps * (cardW + padding) - padding)) / 2;
+            
+            // Shuffle Steps layout for cards
+            const shuffledSteps = [...levelData.steps].sort(() => Math.random() - 0.5);
+
+            // Generate Top floating Cards
+            shuffledSteps.forEach((step, idx) => {
+                cards.push({
+                    id: step.id,
+                    text: step.text,
+                    emoji: step.emoji,
+                    order: step.order,
+                    x: startXCards + idx * (cardW + padding),
+                    y: 180 + Math.random() * 40, // Slighly floating offset
+                    w: cardW,
+                    h: cardH,
+                    isPlaced: false
+                });
+            });
+
+            // Generate Bottom Target Slots (Ordered 1 to N)
+            const sortedSteps = [...levelData.steps].sort((a,b) => a.order - b.order);
+            sortedSteps.forEach((step, idx) => {
+                slots.push({
+                    order: step.order,
+                    x: startXCards + idx * (cardW + padding),
+                    y: canvasElement.height - 240,
+                    w: cardW,
+                    h: cardH,
+                    filledCardId: null
+                });
+            });
+        }
+
+        // --- 5. Hand AI Tracking Callback ---
+        function onHandResults(results) {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                isHandDetected = true;
+                lastHandTime = Date.now();
+                handAlert.classList.add('hidden');
+
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // Get Index finger Tip (Landmark 8) & Thumb Tip (Landmark 4)
+                const indexTip = landmarks[8];
+                const thumbTip = landmarks[4];
+
+                // Convert normal tracking coordinates to Canvas size (with Mirrored effect)
+                pointer.x = (1 - indexTip.x) * canvasElement.width;
+                pointer.y = indexTip.y * canvasElement.height;
+
+                // Pythagoras formula for distance check
+                const dx = (indexTip.x - thumbTip.x) * canvasElement.width;
+                const dy = (indexTip.y - thumbTip.y) * canvasElement.height;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                // Pinch Condition (Distance < threshold pixels)
+                pointer.isPinch = distance < 45;
+
+                // MediaPipe Mesh Rendering logic inside results loop
+                ctx.save();
+                // We handle skeleton draw via custom loop to fit frame sync
+                pointer.handSkeleton = results.multiHandLandmarks[0];
+                ctx.restore();
+
+            } else {
+                // Timeout check to see if hand disappeared
+                if (Date.now() - lastHandTime > 1000) {
+                    isHandDetected = false;
+                    handAlert.classList.remove('hidden');
+                    pointer.handSkeleton = null;
+                }
+            }
+        }
+
+        // --- 6. Mouse/Touch Fallback Events ---
+        function getMousePos(e) {
+            const rect = canvasElement.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        function handlePointerDown(x, y) {
+            if (!isHandDetected) {
+                pointer.x = x;
+                pointer.y = y;
+                pointer.isPinch = true;
+            }
+        }
+        function handlePointerMove(x, y) {
+            if (!isHandDetected) {
+                pointer.x = x;
+                pointer.y = y;
+            }
+        }
+        function handlePointerUp() {
+            if (!isHandDetected) {
+                pointer.isPinch = false;
+            }
+        }
+
+        canvasElement.addEventListener('mousedown', (e) => {
+            const pos = getMousePos(e); handlePointerDown(pos.x, pos.y); mousePointer.isDown = true;
+        });
+        canvasElement.addEventListener('mousemove', (e) => {
+            const pos = getMousePos(e); handlePointerMove(pos.x, pos.y);
+        });
+        window.addEventListener('mouseup', () => {
+            handlePointerUp(); mousePointer.isDown = false;
+        });
+
+        canvasElement.addEventListener('touchstart', (e) => {
+            const pos = getMousePos(e); handlePointerDown(pos.x, pos.y);
+        }, { passive: true });
+        canvasElement.addEventListener('touchmove', (e) => {
+            const pos = getMousePos(e); handlePointerMove(pos.x, pos.y);
+        }, { passive: true });
+        canvasElement.addEventListener('touchend', () => { handlePointerUp(); });
+
+        // --- 7. Main Rendering Loop (Independent 60 FPS) ---
+        function drawLoop() {
+            ctx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            // Draw hand mesh lines if hand is tracked
+            if (isHandDetected && pointer.handSkeleton) {
+                drawHandSkeleton(pointer.handSkeleton);
+            }
+
+            // Game Control State Machine
+            if (gameState === 'TUTORIAL') {
+                drawTutorialScreen();
+            } else if (gameState === 'PLAYING') {
+                updateAndDrawGameplay();
+            }
+
+            // Dynamic Cursor Feedback State Machine
+            drawARCursor();
+
+            // Store edge-trigger variable for pinch state
+            pointer.prevPinch = pointer.isPinch;
+
+            requestAnimationFrame(drawLoop);
+        }
+
+        // Custom Hand skeleton drawing function
+        function drawHandSkeleton(landmarks) {
+            ctx.fillStyle = "rgba(16, 185, 129, 0.6)";
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+            ctx.lineWidth = 3;
+            
+            // Draw Join points
+            landmarks.forEach(lm => {
+                const cx = (1 - lm.x) * canvasElement.width;
+                const cy = lm.y * canvasElement.height;
+                ctx.beginPath();
+                ctx.arc(cx, cy, 5, 0, 2 * Math.PI);
+                ctx.fill();
+            });
+        }
+
+        // UI View: Tutorial Box & Hand Trigger Button
+        function drawTutorialScreen() {
+            // Screen Blur Backing
+            ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
+            ctx.fillRect(0, 0, canvasElement.width, canvasElement.height);
+
+            // Modal Container
+            const boxW = Math.min(550, canvasElement.width - 40);
+            const boxH = 340;
+            const boxX = canvasElement.width / 2 - boxW / 2;
+            const boxY = canvasElement.height / 2 - boxH / 2 - 20;
+
+            drawGlassRect(boxX, boxY, boxW, boxH, 24);
+
+            // Wording Inside Panel
+            ctx.fillStyle = "#0f172a";
+            ctx.font = "bold 26px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("วิธีเล่นเกมระบบ AR Control", canvasElement.width / 2, boxY + 55);
+
+            ctx.font = "normal 16px sans-serif";
+            ctx.fillStyle = "#334155";
+            let lines = [
+                "1. อนุญาตให้ใช้งานกล้องเว็บแคมเพื่อให้ AI ตรวจจับมือ",
+                "2. ใช้ นิ้วชี้ ในการควบคุมทิศทางเคอร์เซอร์บนหน้าจอ",
+                "3. การจีบนิ้ว (นิ้วโป้งแตะนิ้วชี้) = เพื่อหยิบแผ่นป้ายขั้นตอน",
+                "4. การกางนิ้วออก = ปล่อยวางแผ่นป้ายลงในกล่องลำดับ",
+                "💡 หากระบบตรวจจับมือไม่ได้ สามารถใช้ เมาส์/นิ้ว ลากเล่นแทนได้ทันที"
+            ];
+            lines.forEach((line, i) => {
+                ctx.textAlign = "left";
+                ctx.fillText(line, boxX + 40, boxY + 110 + (i * 32));
+            });
+
+            // Interactive Start Green Button inside Canvas
+            let hoverBtn = isPointInRect(pointer.x, pointer.y, startBtn);
+            ctx.fillStyle = hoverBtn ? "#10b981" : "#059669";
+            
+            // Custom rounded button
+            drawRoundedRect(startBtn.x, startBtn.y, startBtn.w, startBtn.h, 16);
+            ctx.fill();
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 18px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(startBtn.text, startBtn.x + startBtn.w / 2, startBtn.y + startBtn.h / 2 + 6);
+
+            // Interaction state checker
+            if (hoverBtn) {
+                cursorStatus = 'HOVER';
+                if (pointer.isPinch && !pointer.prevPinch) { // Click triggered
+                    gameState = 'PLAYING';
+                    cursorStatus = 'NORMAL';
+                }
+            } else {
+                cursorStatus = pointer.isPinch ? 'PINCH_MISS' : 'NORMAL';
+            }
+        }
+
+        // Gameplay Update core logic
+        function updateAndDrawGameplay() {
+            cursorStatus = 'NORMAL';
+
+            // 1. Draw Slots placeholders
+            slots.forEach((slot, index) => {
+                // Glass panel standard empty box
+                ctx.fillStyle = "rgba(255, 255, 255, 0.15)";
+                ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+                ctx.lineWidth = 2;
+                drawRoundedRect(slot.x, slot.y, slot.w, slot.h, 20);
+                ctx.fill();
+                ctx.stroke();
+
+                // Slot sequence labels
+                ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+                ctx.font = "bold 45px sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText(index + 1, slot.x + slot.w / 2, slot.y + slot.h / 2 + 15);
+                
+                ctx.font = "bold 12px sans-serif";
+                ctx.fillText(`ขั้นตอนที่ ${index + 1}`, slot.x + slot.w / 2, slot.y + slot.h - 15);
+            });
+
+            // 2. Interaction Drag and Drop System
+            if (pointer.isPinch) {
+                if (!pointer.prevPinch) { // Edge detection for touch start
+                    // Reverse loop to pick topmost item
+                    for (let i = cards.length - 1; i >= 0; i--) {
+                        if (isPointInRect(pointer.x, pointer.y, cards[i])) {
+                            draggedCard = cards[i];
+                            draggedCard.isPlaced = false;
+                            dragOffset.x = pointer.x - draggedCard.x;
+                            dragOffset.y = pointer.y - draggedCard.y;
+                            
+                            // Detach card from old slot structure
+                            slots.forEach(s => { if(s.filledCardId === draggedCard.id) s.filledCardId = null; });
+                            break;
+                        }
+                    }
+                    if(!draggedCard) cursorStatus = 'PINCH_MISS';
+                }
+
+                if (draggedCard) {
+                    cursorStatus = 'DRAGGING';
+                    draggedCard.x = pointer.x - dragOffset.x;
+                    draggedCard.y = pointer.y - dragOffset.y;
+                }
+            } else {
+                if (pointer.prevPinch && draggedCard) { // Trigger release card
+                    let overSlot = null;
+                    slots.forEach(slot => {
+                        if (isPointInRect(draggedCard.x + draggedCard.w/2, draggedCard.y + draggedCard.h/2, slot)) {
+                            overSlot = slot;
+                        }
+                    });
+
+                    if (overSlot && !overSlot.filledCardId) {
+                        // Check validation algorithm order
+                        if (draggedCard.order === overSlot.order) {
+                            // Correct! Lock placement
+                            draggedCard.x = overSlot.x;
+                            draggedCard.y = overSlot.y;
+                            draggedCard.isPlaced = true;
+                            overSlot.filledCardId = draggedCard.id;
+                            score += 100;
+                            document.getElementById('hud-score').innerText = `คะแนน: ${score}`;
+                            
+                            checkLevelComplete();
+                        } else {
+                            // Incorrect! Bounce card back up to random top sky space
+                            bounceBack(draggedCard);
+                        }
+                    } else {
+                        // Release card nowhere, floating it back
+                        bounceBack(draggedCard);
+                    }
+                    draggedCard = null;
+                }
+            }
+
+            // 3. Draw 2.5D Glassmorphism Cards
+            cards.forEach(card => {
+                if (card === draggedCard) return; // Draw dragged target at last index to stay over layer
+                drawCardObject(card);
+            });
+            if (draggedCard) {
+                drawCardObject(draggedCard);
+            }
+
+            // Overlap check for mouse hover statuses
+            if (!draggedCard && !pointer.isPinch) {
+                cards.forEach(card => {
+                    if (isPointInRect(pointer.x, pointer.y, card)) cursorStatus = 'HOVER';
+                });
+            }
+        }
+
+        function bounceBack(card) {
+            card.x = Math.random() * (canvasElement.width - card.w - 40) + 20;
+            card.y = 150 + Math.random() * 50;
+        }
+
+        function checkLevelComplete() {
+            // Check if all slots have valid blocks attached
+            const finishedAll = slots.every(s => s.filledCardId !== null);
+            if (finishedAll) {
+                setTimeout(() => {
+                    currentLevelIndex++;
+                    setupLevel(currentLevelIndex);
+                }, 1000); // 1 sec next level delay
+            }
+        }
+
+        // Draw Card item components helper
+        function drawCardObject(card) {
+            ctx.save();
+            
+            // Apply subtle tilt logic if being dragged
+            let isDraggingThis = card === draggedCard;
+            
+            // Shadow block
+            ctx.shadowColor = "rgba(0, 0, 0, 0.15)";
+            ctx.shadowBlur = isDraggingThis ? 25 : 12;
+            ctx.shadowOffsetY = isDraggingThis ? 15 : 6;
+
+            // Translucent glass block body
+            ctx.fillStyle = card.isPlaced ? "rgba(209, 250, 229, 0.85)" : "rgba(255, 255, 255, 0.65)";
+            ctx.strokeStyle = card.isPlaced ? "rgba(52, 211, 153, 0.6)" : "rgba(255, 255, 255, 0.4)";
+            ctx.lineWidth = 2;
+            drawRoundedRect(card.x, card.y, card.w, card.h, 18);
+            ctx.fill();
+            ctx.shadowColor = "transparent"; // Reset shadow
+            ctx.stroke();
+
+            // Inner gloss highlight border line
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+            ctx.lineWidth = 1;
+            drawRoundedRect(card.x + 4, card.y + 4, card.w - 8, card.h - 8, 14);
+            ctx.stroke();
+
+            // Render Core 2.5D Emoji Centered
+            ctx.font = "56px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(card.emoji, card.x + card.w / 2, card.y + card.h / 2 - 12);
+
+            // Step texts English description layout
+            ctx.font = "bold 15px sans-serif";
+            ctx.fillStyle = card.isPlaced ? "#065f46" : "#1e293b";
+            ctx.fillText(card.text, card.x + card.w / 2, card.y + card.h - 30);
+
+            ctx.restore();
+        }
+
+        // --- 8. Cursor UI Feedback Painter ---
+        function drawARCursor() {
+            ctx.save();
+            ctx.lineWidth = 3;
+
+            switch (cursorStatus) {
+                case 'HOVER':
+                    ctx.strokeStyle = "#f59e0b"; // Yellow Dashed outline
+                    ctx.setLineDash([4, 4]);
+                    ctx.beginPath();
+                    ctx.arc(pointer.x, pointer.y, 22, 0, 2 * Math.PI);
+                    ctx.stroke();
+                    break;
+                case 'PINCH_MISS':
+                    ctx.strokeStyle = "#ef4444"; // Red Solid Ring
+                    ctx.beginPath();
+                    ctx.arc(pointer.x, pointer.y, 14, 0, 2 * Math.PI);
+                    ctx.stroke();
+                    break;
+                case 'DRAGGING':
+                    ctx.fillStyle = "rgba(16, 185, 129, 0.8)"; // Green Dot with check emblem
+                    ctx.beginPath();
+                    ctx.arc(pointer.x, pointer.y, 10, 0, 2 * Math.PI);
+                    ctx.fill();
+                    ctx.fillStyle = "#ffffff";
+                    ctx.font = "bold 10px sans-serif";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText("✔️", pointer.x, pointer.y);
+                    break;
+                case 'NORMAL':
+                default:
+                    ctx.fillStyle = "rgba(6, 182, 212, 0.4)"; // Standard transparent cyan circle
+                    ctx.strokeStyle = "#06b6d4";
+                    ctx.beginPath();
+                    ctx.arc(pointer.x, pointer.y, 16, 0, 2 * Math.PI);
+                    ctx.fill();
+                    ctx.stroke();
+                    
+                    ctx.fillStyle = "#ffffff"; // Center tracking tip core dot
+                    ctx.beginPath();
+                    ctx.arc(pointer.x, pointer.y, 4, 0, 2 * Math.PI);
+                    ctx.fill();
+                    break;
+            }
+            ctx.restore();
+        }
+
+        // --- 9. Geometric Mathematics Utility Helpers ---
+        function isPointInRect(px, py, rect) {
+            return px >= rect.x && px <= rect.x + rect.w && py >= rect.y && py <= rect.y + rect.h;
+        }
+
+        function drawRoundedRect(x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+        }
+
+        function drawGlassRect(x, y, w, h, r) {
+            ctx.save();
+            ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+            ctx.shadowColor = "rgba(0, 0, 0, 0.1)";
+            ctx.shadowBlur = 30;
+            drawRoundedRect(x, y, w, h, r);
+            ctx.fill();
+            ctx.shadowColor = "transparent";
+            ctx.stroke();
+            ctx.restore();
+        }
+    </script>
+</body>
+</html>
